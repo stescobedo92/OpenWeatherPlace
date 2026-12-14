@@ -70,11 +70,11 @@ struct Example {
     Example() { CHECK(!std::filesystem::exists(dir)); }
     ~Example() {
         std::error_code ec;
-        for (const auto* name : {"settings.json"})
+        for (const auto* name : {"settings.json", "favorites.json", "cache.json"})
             std::filesystem::remove(dir / name, ec);
         std::filesystem::remove(dir, ec);
     }
-    int call(std::vector<std::string> args, const std::string& entry = "") {
+    int call(const std::vector<std::string>& args, const std::string& entry = "") {
         std::istringstream in(entry);
         std::ostringstream out, err;
         calls.clear();
@@ -131,12 +131,38 @@ void basics() {
     std::ofstream(app.dir / "settings.json") << "{";
     CHECK(app.call({"Mérida"}) == 8 && app.calls.empty());
 }
+void localFeatures() {
+    Example app;
+    CHECK(app.call({"--offline", "Mérida"}) == 6 && app.calls.empty());
+    CHECK(app.call({"favorites", "add", "casa", "Mérida"}) == 0 && app.calls.size() == 1);
+    CHECK(app.call({"favorites", "add", "casa", "city"}) == 2 && app.calls.empty());
+    CHECK(app.call({"favorites", "list", "--json"}) == 0 && app.result().at("favorites").size() == 1);
+    CHECK(app.call({"@casa", "--json"}) == 0 && app.calls.size() == 1 &&
+          app.calls.at(0) == Resource::current);
+    CHECK(app.call({"favorites", "rename", "casa", "home"}) == 0);
+    CHECK(app.call({"@home", "--offline", "--json"}) == 0 && app.calls.empty());
+    CHECK(app.result().at("current").at("cached") == true);
+    CHECK(app.call({"@home", "--offline", "--units", "imperial"}) == 6 && app.calls.empty());
+    CHECK(app.call({"compare", "@home", "Madrid", "--json"}) == 0 && app.calls.size() == 2);
+    CHECK(app.result().at("comparison").size() == 2);
+    CHECK(app.call({"compare", "@home", "Madrid", "--offline"}) == 0 && app.calls.empty());
+    CHECK(app.call({"compare", "@home", "Madrid", "--refresh"}) == 0 && app.calls.size() == 3);
+    CHECK(app.call({"compare", "a", "b", "c", "d"}) == 2 && app.calls.empty());
+    CHECK(app.call({"cache", "clear"}) == 0 && app.calls.empty());
+    CHECK(app.call({"@home", "--offline"}) == 6 && app.calls.empty());
+    CHECK(app.call({"favorites", "remove", "home"}) == 0 && app.calls.empty());
+    CHECK(app.call({"@home"}) == 6 && app.calls.empty());
+    CHECK(app.call({"favorites", "add", "bad/path", "X"}) == 2 && app.calls.empty());
+    CHECK(app.call({"--offline", "places", "X"}) == 2 && app.calls.empty());
+    CHECK(app.call({"--offline", "--refresh", "X"}) == 2 && app.calls.empty());
+}
 } // namespace
 
 int main() {
     try {
         security();
         basics();
+        localFeatures();
         std::cout << "Offline checks passed.\n";
     } catch (const std::exception& err) {
         std::cerr << err.what() << '\n';

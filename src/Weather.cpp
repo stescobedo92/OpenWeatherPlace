@@ -86,6 +86,9 @@ void showCurrent(std::ostream& out, const Json& data, const Preferences& prefs) 
                         : prefs.label("  ·  Atardecer ", "  ·  Sunset "))
             << (stamp.is_null() ? "—" : text(stamp).substr(11));
     }
+    if (data.value("cached", false))
+        out << prefs.label("\nGuardado hace ", "\nSaved ") << data.at("age_seconds")
+            << prefs.label(" s", " s ago");
     out << '\n';
 }
 } // namespace owp

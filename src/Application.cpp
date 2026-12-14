@@ -1,4 +1,5 @@
 #include "Application.h"
+#include "Local.h"
 #include <algorithm>
 #include <set>
 
@@ -8,6 +9,11 @@ void usage(std::ostream& out) {
     out << "OpenWeatherPlace " OWP_VERSION "\n"
            "  weather [current] \"CITY[,COUNTRY]\" [--pick N]\n"
            "  weather places \"CITY\"\n"
+           "  weather favorites add ALIAS \"CITY\" [--pick N]\n"
+           "  weather favorites list | rename OLD NEW | remove ALIAS\n"
+           "  weather @ALIAS [--offline]\n"
+           "  weather compare PLACE PLACE [PLACE] [--offline|--refresh]\n"
+           "  weather cache clear\n"
            "  weather --save-settings [--lang es|en] [--units metric|imperial]\n"
            "  --json   --lang es|en   --units metric|imperial   --version   --help\n"
            "  API_KEY: OpenWeather   |   OWP_HOME: absolute data directory\n";
@@ -64,6 +70,10 @@ void parse(Options& options, const std::vector<std::string>& args) {
             options.json = true;
         else if (arg == "--save-settings")
             options.save = true;
+        else if (arg == "--offline")
+            options.offline = true;
+        else if (arg == "--refresh")
+            options.refresh = true;
         else {
             if (++i == args.size())
                 throw Error::usage;
@@ -87,7 +97,9 @@ void showPlaces(std::ostream& out, const Json& list) {
             << ")\n";
 }
 
-Json selectPlace(const Fetch& fetch, const Options& opt, Console io, const std::string& query) {
+} // namespace
+
+Json selectPlace(const Fetch& fetch, const Options& opt, const Console& io, const std::string& query) {
     const auto list = locations(fetch, query);
     int pick = opt.pick;
     if (!pick && list.size() > 1) {
@@ -104,22 +116,46 @@ Json selectPlace(const Fetch& fetch, const Options& opt, Console io, const std::
     return list.at(static_cast<std::size_t>(pick - 1));
 }
 
-void execute(const Store& store, const Fetch& fetch, Console io, const Options& opt) {
+namespace {
+void execute(const Store& store, const Fetch& fetch, const Console& io, const Options& opt) {
     const auto& p = opt.prefs;
     auto result = p.json();
     auto args = opt.args;
+    const bool cacheMode = opt.offline || opt.refresh;
+    if (opt.offline && opt.refresh)
+        throw Error::usage;
     if (opt.save) {
-        if (!args.empty() || opt.pick)
+        if (!args.empty() || opt.pick || cacheMode)
             throw Error::usage;
         store.write(File::settings, {{"lang", p.lang()}, {"units", p.units()}});
         if (!opt.json)
             io.out << p.label("Preferencias guardadas.\n", "Preferences saved.\n");
     } else if (!args.empty() && args.front() == "places") {
-        if (args.size() != 2 || opt.pick)
+        if (args.size() != 2 || opt.pick || cacheMode)
             throw Error::usage;
         result["places"] = locations(fetch, args.at(1));
         if (!opt.json)
             showPlaces(io.out, result.at("places"));
+    } else if (!args.empty() && args.front() == "favorites") {
+        if (cacheMode)
+            throw Error::usage;
+        result["favorites"] = manageFavorites(store, fetch, opt, io);
+    } else if (!args.empty() && args.front() == "cache") {
+        if (args.size() != 2 || args.at(1) != "clear" || opt.pick || cacheMode)
+            throw Error::usage;
+        store.write(File::cache, Json::object());
+        result["cleared"] = true;
+        if (!opt.json)
+            io.out << p.label("Historial eliminado.\n", "Cache cleared.\n");
+    } else if (!args.empty() && args.front() == "compare") {
+        if (args.size() < 3 || args.size() > 4)
+            throw Error::usage;
+        auto items = Json::array();
+        for (std::size_t i = 1; i < args.size(); ++i)
+            items.push_back(observe(store, fetch, opt, io, args.at(i), true));
+        if (!opt.json)
+            showComparison(io.out, items, p);
+        result["comparison"] = std::move(items);
     } else {
         if (args.empty() && !opt.json) {
             io.err << p.label("Ciudad: ", "City: ");
@@ -129,8 +165,7 @@ void execute(const Store& store, const Fetch& fetch, Console io, const Options& 
             args.erase(args.begin());
         if (args.size() != 1)
             throw Error::usage;
-        auto place = selectPlace(fetch, opt, io, args.front());
-        result["current"] = current(fetch, place, p);
+        result["current"] = observe(store, fetch, opt, io, args.front(), false);
         if (!opt.json)
             showCurrent(io.out, result.at("current"), p);
     }
@@ -139,7 +174,8 @@ void execute(const Store& store, const Fetch& fetch, Console io, const Options& 
 }
 } // namespace
 
-int run(const std::vector<std::string>& args, const Store& store, const Fetch& fetch, Console io) {
+int run(const std::vector<std::string>& args, const Store& store, const Fetch& fetch,
+        const Console& io) {
     Options opt;
     Error problem = Error::internal;
     try {

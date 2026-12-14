@@ -4,7 +4,7 @@
 
 namespace owp {
 std::filesystem::path dataDirectory();
-enum class File { settings };
+enum class File { settings, favorites, cache };
 class Store {
     std::filesystem::path root_;
     std::filesystem::path path(File file) const;

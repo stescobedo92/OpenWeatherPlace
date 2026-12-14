@@ -51,6 +51,10 @@ fs::path Store::path(File file) const {
     switch (file) {
     case File::settings:
         return root_ / "settings.json";
+    case File::favorites:
+        return root_ / "favorites.json";
+    case File::cache:
+        return root_ / "cache.json";
     }
     throw Error::internal;
 }

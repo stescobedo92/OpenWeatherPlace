@@ -55,6 +55,26 @@ Sin argumentos, el programa pide una ciudad y, si hace falta, permite elegir ent
 | 9 | Se requiere seleccionar una localidad |
 | 10 | Fallo interno |
 
+## Favoritos, consultas sin red y comparación
+
+```sh
+weather favorites add casa "Mérida,MX" --pick 1
+weather favorites list
+weather "@casa"
+weather "@casa" --offline
+weather favorites rename casa hogar
+weather compare "@hogar" "Madrid,ES" "Tokyo,JP" --pick 1
+weather compare "@hogar" "Madrid,ES" --pick 1 --refresh --json
+weather favorites remove hogar
+weather cache clear
+```
+
+Los favoritos guardan las coordenadas elegidas. Hay un máximo de 64 favoritos. Los alias tienen de 1 a 40 bytes y se escriben sin espacios, barras ni el prefijo `@` al crearlos.
+
+Las consultas actuales guardan las últimas 64 combinaciones de búsqueda, selección, idioma y unidades en el perfil local. `--offline` usa la misma combinación sin acceder a la red ni requerir una clave. El campo `age_seconds` mide los segundos desde que se guardó la copia. La hora de medición se encuentra en `observed_at`. Si no hay datos guardados la salida es 6.
+
+Las comparaciones admiten dos o tres lugares. Se reutilizan copias de menos de diez minutos salvo que se use `--refresh`. `--pick` se aplica a cada búsqueda por nombre. Para selecciones distintas, guarda favoritos previamente. `cache clear` elimina el historial y conserva las preferencias y los favoritos.
+
 ## Seguridad
 
 El cliente verifica el certificado y el nombre del servidor, rechaza redirecciones y no imprime la URL completa. Cada petición dispone de 3 segundos para conectar dentro de un límite total de 10 segundos. La descarga se detiene al superar 256 KiB. Se validan el JSON, la longitud de la entrada, los tipos numéricos y los caracteres de control antes de mostrar los datos. No hay reintentos automáticos. Las pruebas locales usan respuestas simuladas y funcionan sin clave.

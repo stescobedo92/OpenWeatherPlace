@@ -1,5 +1,14 @@
 # Cambios de OpenWeatherPlace
 
+## [1.1.0] - 2026-12-14
+
+### Favoritos y uso sin conexión
+
+- Guarda, lista, renombra y elimina ubicaciones. Usa un alias como `@casa` para consultar las coordenadas elegidas sin repetir la búsqueda.
+- Recupera observaciones con `--offline` sin usar la red. La salida indica la hora de la observación y la antigüedad de la copia. Borra el historial con `weather cache clear`.
+- Compara dos o tres localidades con `weather compare`. Las comparaciones reutilizan datos guardados durante diez minutos. Usa `--refresh` para actualizarlos.
+- Se conservan hasta 64 consultas por perfil local. No se almacena la clave de OpenWeather.
+
 ## [1.0.0] - 2026-12-14
 
 ### Clima actual y automatización

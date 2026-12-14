@@ -8,6 +8,8 @@ struct Options {
     Preferences prefs;
     bool json = false;
     bool save = false;
+    bool offline = false;
+    bool refresh = false;
     int pick = 0;
     std::vector<std::string> args;
 };
@@ -18,5 +20,6 @@ struct Console {
     std::ostream& err;
 };
 
-int run(const std::vector<std::string>& args, const Store& store, const Fetch& fetch, Console io);
+Json selectPlace(const Fetch& fetch, const Options& opt, const Console& io, const std::string& query);
+int run(const std::vector<std::string>& args, const Store& store, const Fetch& fetch, const Console& io);
 } // namespace owp
