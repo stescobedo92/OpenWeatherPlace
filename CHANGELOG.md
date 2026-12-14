@@ -1,5 +1,12 @@
 # Cambios de OpenWeatherPlace
 
+## [1.2.1] - 2026-12-14
+
+### Compatibilidad de la terminal
+
+- Las compilaciones de Windows con MinGW incorporan el mismo manifiesto UTF-8 que los paquetes oficiales compilados con MSVC. Se corrige la lectura de nombres internacionales en la línea de comandos.
+- Cada plataforma prueba el ejecutable real con Mérida, 東京, São Paulo y Zürich sin usar la red ni credenciales.
+
 ## [1.2.0] - 2026-12-14
 
 ### Pronóstico, actividades y calidad del aire
