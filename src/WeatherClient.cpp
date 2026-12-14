@@ -1,42 +1,86 @@
 #include "WeatherClient.h"
 #include <cpr/cpr.h>
-#include <nlohmann/json.hpp>
-#include <iostream>
-#include <stdexcept>
+#include <cstdlib>
 
-WeatherClient::WeatherClient(const std::string& api_key) : api_key_(api_key) {}
+namespace owp {
+namespace {
+std::string apiKey() {
+    const char* value = std::getenv("API_KEY");
+    if (!value || !*value)
+        throw Error::key;
+    std::string_view key(value);
+    if (key.size() > 128 ||
+        key.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") !=
+            std::string_view::npos)
+        throw Error::key;
+    return std::string(key);
+}
+} // namespace
 
-std::string WeatherClient::getWeather(const std::string& location) {
-    if (location.empty()) {
-        throw std::invalid_argument("Location cannot be empty");
+bool Body::append(std::string_view part) noexcept {
+    // Never let a C++ exception propagate across the libcurl callback boundary.
+    if (exceeded || part.size() > maxBody - bytes.size()) {
+        exceeded = true;
+        return false;
     }
-
-    std::string encoded_location = url_encode(location);
-    std::string url = "http://api.openweathermap.org/data/2.5/weather?q=" + encoded_location + "&appid=" + api_key_;
-
-    auto response = cpr::Get(cpr::Url{url});
-
-    if (response.status_code != 200) {
-        throw std::runtime_error("Error getting weather data: " + std::to_string(response.status_code));
+    try {
+        bytes.append(part);
+        return true;
+    } catch (...) {
+        return false;
     }
-
-    auto weather_data = nlohmann::json::parse(response.text);
-    std::string weather = weather_data["weather"][0]["description"];
-    double temperature = double(weather_data["main"]["temp"]) - 273.15; // Convertir de Kelvin a Celsius
-
-    return "The weather in " + location + " is: " + weather + "\nTemperature: " + std::to_string(temperature) + "°C";
 }
 
-std::string WeatherClient::url_encode(const std::string &value) {
-    std::string encoded;
-    char hex[4];
-    for (unsigned char c : value) {
-        if (isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~') {
-            encoded += c;
-        } else {
-            snprintf(hex, sizeof(hex), "%%%02X", c);
-            encoded += hex;
-        }
+std::string endpoint(Resource resource) {
+    switch (resource) {
+    case Resource::places:
+        return "https://api.openweathermap.org/geo/1.0/direct";
+    case Resource::current:
+        return "https://api.openweathermap.org/data/2.5/weather";
     }
-    return encoded;
+    throw Error::internal;
 }
+
+void checkResponse(bool transportError, long status, bool oversized) {
+    if (oversized)
+        throw Error::response;
+    if (transportError || status == 0)
+        throw Error::network;
+    if (status == 401 || status == 403)
+        throw Error::key;
+    if (status == 429)
+        throw Error::quota;
+    if (status == 404)
+        throw Error::missing;
+    if (status != 200)
+        throw Error::response;
+}
+
+Json parseDocument(const std::string& data) {
+    if (data.empty() || data.size() > maxBody || data.find('\0') != std::string::npos)
+        throw Error::response;
+    try {
+        return Json::parse(data, [](int depth, Json::parse_event_t, Json&) {
+            if (depth > 24)
+                throw Error::response;
+            return true;
+        });
+    } catch (const Json::exception&) {
+        throw Error::response;
+    }
+}
+
+Json request(Resource resource, const Params& parameters) {
+    cpr::Parameters query{{"appid", apiKey()}};
+    for (const auto& [name, value] : parameters)
+        query.Add(cpr::Parameter{name, value});
+
+    Body body;
+    const auto result = cpr::Get(
+        cpr::Url{endpoint(resource)}, query, cpr::VerifySsl{true}, cpr::Redirect{false},
+        cpr::ConnectTimeout{connectMs}, cpr::Timeout{totalMs},
+        cpr::WriteCallback{[&body](std::string_view chunk, intptr_t) { return body.append(chunk); }});
+    checkResponse(result.error.code != cpr::ErrorCode::OK, result.status_code, body.exceeded);
+    return parseDocument(body.bytes);
+}
+} // namespace owp

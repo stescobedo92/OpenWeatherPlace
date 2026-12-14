@@ -1,38 +1,31 @@
 #pragma once
 
-#ifndef WEATHERCLIENT_H
-#define WEATHERCLIENT_H
-
+#include <functional>
+#include <nlohmann/json.hpp>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
-/**
- * @class WeatherClient
- * @brief Class to get weather data using the OpenWeatherMap API.
- */
-class WeatherClient {
-public:
-    /**
-     * @brief Constructor.
-     * @param api_key OpenWeatherMap API key.
-     */
-    explicit WeatherClient(const std::string& api_key);
+namespace owp {
+using Json = nlohmann::json;
+enum class Error { usage = 2, key, network, quota, missing, response, storage, ambiguous, internal };
+enum class Resource { places, current };
+using Params = std::vector<std::pair<std::string, std::string>>;
+using Fetch = std::function<Json(Resource, const Params&)>;
 
-    /**
-    * @brief Gets the weather for a given location.
-    * @param location Name of the city.
-    * @return Weather information as a string.
-     */
-    std::string getWeather(const std::string& location);
+inline constexpr std::size_t maxBody = 256 * 1024;
+inline constexpr int connectMs = 3000;
+inline constexpr int totalMs = 10000;
 
-private:
-    std::string api_key_;
-
-    /**
-    * @brief Encodes a string so that it is valid in a URL.
-    * @param value String to encode.
-    * @return Encoded string.
-     */
-    std::string url_encode(const std::string &value);
+struct Body {
+    std::string bytes;
+    bool exceeded = false;
+    bool append(std::string_view part) noexcept;
 };
 
-#endif //WEATHERCLIENT_H
+std::string endpoint(Resource resource);
+void checkResponse(bool transportError, long status, bool oversized);
+Json parseDocument(const std::string& data);
+Json request(Resource resource, const Params& parameters);
+} // namespace owp

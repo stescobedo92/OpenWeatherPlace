@@ -1,0 +1,116 @@
+name: Build, test and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  metadata:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      baseline: ${{ steps.meta.outputs.baseline }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: meta
+        run: python3 scripts/release.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: notes
+          path: RELEASE.md
+          if-no-files-found: error
+
+  build:
+    needs: metadata
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2025, platform: windows-x64, triplet: x64-windows-static }
+          - { os: ubuntu-24.04, platform: linux-x64, triplet: x64-linux }
+          - { os: macos-15, platform: macos-arm64, triplet: arm64-osx }
+    env:
+      VCPKG_DISABLE_METRICS: '1'
+      TRIPLET: ${{ matrix.triplet }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: microsoft/vcpkg
+          ref: ${{ needs.metadata.outputs.baseline }}
+          path: .vcpkg
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: ports-${{ matrix.os }}-${{ matrix.triplet }}-${{ hashFiles('vcpkg.json') }}
+      - name: Configure with the pinned vcpkg registry
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = Join-Path $env:GITHUB_WORKSPACE '.vcpkg'
+          $cache = Join-Path $env:RUNNER_TEMP 'vcpkg-cache'
+          New-Item -ItemType Directory -Path $cache -Force | Out-Null
+          $env:VCPKG_BINARY_SOURCES = "clear;files,$cache,readwrite"
+          if ($IsWindows) {
+            & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          } else {
+            & "$env:VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            "-DVCPKG_TARGET_TRIPLET=$env:TRIPLET" "-DVCPKG_BUILD_TYPE=release"
+      - run: cmake --build build --config Release --parallel 3
+      - run: ctest --test-dir build -C Release --output-on-failure --no-tests=error
+      - run: cmake --install build --config Release --prefix build/stage
+      - name: Validate and package executable
+        shell: bash
+        run: python3 scripts/release.py --package "$PLATFORM"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [metadata, build]
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Publish tested packages and SHA-256 checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.metadata.outputs.version }}
+        working-directory: artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          files=("OpenWeatherPlace-$TAG-windows-x64.zip" "OpenWeatherPlace-$TAG-linux-x64.tar.gz" "OpenWeatherPlace-$TAG-macos-arm64.tar.gz")
+          sha256sum "${files[@]}" > SHA256SUMS
+          gh release create "$TAG" --verify-tag --title "OpenWeatherPlace $TAG" \
+            --notes-file RELEASE.md "${files[@]}" SHA256SUMS

@@ -1,60 +1,84 @@
-# OpenWeatherPlace 🌤️☁️☀️
+# OpenWeatherPlace
 
-Welcome to **OpenWeatherPlace**! This application allows you to get the current weather for any city using the [OpenWeatherMap](https://openweathermap.org/api) API. This project is written in C++ and leverages modern libraries for integration with external APIs.
+Consulta el clima desde la terminal con datos de [OpenWeather](https://openweathermap.org/api/current). Elige una localidad por sus coordenadas y obtén temperatura, sensación térmica, humedad, viento, amanecer, atardecer y hora local de la observación.
 
-## Features 🚀
+## Instalación
 
-- **Weather Query:** Get detailed information about the current weather for any city.
-- **API Integration:** Connects to the OpenWeatherMap API for accurate and up-to-date data.
-- **Secure Configuration:** Uses a `.env` file to securely manage environment variables like the API key.
-- **Error Handling:** Implements validations and error handling for a robust experience.
+Descarga el paquete para Windows x64, Linux x64 o macOS Apple Silicon desde [Releases](https://github.com/stescobedo92/OpenWeatherPlace/releases). Compara su SHA-256 con la entrada correspondiente de `SHA256SUMS`, descomprímelo y ejecuta `bin/weather --help` o `bin\weather.exe --help`. Los ejemplos suponen que `bin` está en tu PATH.
 
-## Requirements 🛠️
+Configura la variable de entorno `API_KEY` con una [clave de OpenWeather](https://home.openweathermap.org/api_keys). Puedes introducirla sin dejarla en el historial de comandos.
 
-- CMake for project setup.
-- External libraries:
-  - `cpr` for HTTP requests.
-  - `nlohmann/json` for JSON handling.
+**PowerShell 7**
 
-## Installation 📥
-
-1. Clone this repository:
-```bash
-git clone https://github.com/your-username/WeatherApp.git
-cd WeatherApp
-```
-2. Install dependencies:
-```bash
-vcpkg install cpr nlohmann-json
-```
-3. Create a `.env` file in the executable folder with your OpenWeatherMap API key:
-```bash
-API_KEY=YOUR_API_KEY
-```
-4. Configure and build the project with CMake:
-```bash
-mkdir build
-cd build
-cmake ..
-make
+```powershell
+$env:API_KEY = Read-Host -MaskInput "OpenWeather API key"
 ```
 
-## Usage 👩‍💻
+**Bash**
 
-To run the application, use the following command in the terminal:
 ```bash
-./weather
-
-Name of the city: Tokyo
-
-The weather in Tokyo is: clear sky
-Temperature: 15.6°C
+read -rsp 'OpenWeather API key: ' API_KEY
+export API_KEY
 ```
 
-## Contributions 🙌
+Si usaste la versión antigua que enviaba la clave por HTTP, revoca esa clave. Desde la versión 1.0.0 la aplicación usa HTTPS y ha dejado de abrir archivos `.env` automáticamente.
 
-Contributions are welcome! If you have any improvements or find any issues, please open an issue or submit a pull request.
+## Uso
 
-## License 📄
+```sh
+weather
+weather places "Santiago"
+weather "Santiago" --pick 2
+weather "Mérida,MX" --lang es --units metric
+weather --save-settings --lang en --units imperial
+weather current "London,GB" --pick 1 --json
+```
 
-This project is licensed under the MIT License. See the LICENSE file for details.
+Sin argumentos, el programa pide una ciudad y, si hace falta, permite elegir entre cinco resultados. Usa comillas para nombres con espacios. En automatizaciones, consulta `places` y usa `--pick` con el índice desde 1. Si la búsqueda es ambigua, `--json` termina sin leer la entrada estándar.
+
+- `--lang es|en` controla las descripciones y los mensajes. El idioma inicial es español.
+- `--units metric|imperial` selecciona °C y m/s o °F y mph. El valor inicial es métrico.
+- `--save-settings` guarda las opciones. Los cambios de una consulta se aplican solo a esa ejecución.
+- El directorio de datos es `%LOCALAPPDATA%\OpenWeatherPlace` en Windows o `~/.openweatherplace` en Linux y macOS. Para cambiarlo, configura `OWP_HOME` con una ruta absoluta privada. En Unix se requiere que solo el propietario pueda acceder al directorio.
+- `--json` emite un objeto por ejecución en stdout con idioma, unidades y el resultado de la operación. En caso de error, stderr recibe un objeto con `error` y `code`. Las fechas locales usan el desplazamiento UTC informado por el proveedor. Las marcas de tiempo Unix se expresan en segundos.
+
+| Código | Significado |
+| --- | --- |
+| 0 | Operación completada |
+| 2 | Entrada o argumentos inválidos |
+| 3 | Clave ausente, inválida o sin acceso |
+| 4 | Error de transporte, TLS o tiempo agotado |
+| 5 | Cuota agotada |
+| 6 | Sin resultados |
+| 7 | Error de respuesta o formato |
+| 8 | Problema con los datos locales |
+| 9 | Se requiere seleccionar una localidad |
+| 10 | Fallo interno |
+
+## Seguridad
+
+El cliente verifica el certificado y el nombre del servidor, rechaza redirecciones y no imprime la URL completa. Cada petición dispone de 3 segundos para conectar dentro de un límite total de 10 segundos. La descarga se detiene al superar 256 KiB. Se validan el JSON, la longitud de la entrada, los tipos numéricos y los caracteres de control antes de mostrar los datos. No hay reintentos automáticos. Las pruebas locales usan respuestas simuladas y funcionan sin clave.
+
+## Compilación y pruebas
+
+Se requiere un compilador con soporte de C++23, CMake 3.25 o posterior y [vcpkg](https://learn.microsoft.com/vcpkg/get_started/get-started). Usa el commit indicado en `builtin-baseline` de `vcpkg.json` y ejecuta el bootstrap de vcpkg. Establece `VCPKG_ROOT` en su directorio. Desde Bash, en Linux x64 o macOS ARM64, ejecuta lo siguiente.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+En Windows utiliza PowerShell y Visual Studio 2022 o posterior con las herramientas C++.
+
+```powershell
+cmake -S . -B build -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+cmake --build build --config Release --parallel
+ctest --test-dir build -C Release --output-on-failure
+```
+
+## Distribución
+
+El proyecto usa [SemVer](https://semver.org/lang/es/) para el contrato de la CLI y JSON. Actualiza `VERSION` y añade una entrada al inicio de [CHANGELOG.md](CHANGELOG.md) con el formato `## [X.Y.Z] - AAAA-MM-DD`. Valida con `python3 scripts/release.py`. Tras integrar el cambio en `main`, publica una etiqueta anotada `vX.Y.Z` en ese commit.
+
+[GitHub Actions](https://github.com/stescobedo92/OpenWeatherPlace/actions/workflows/release.yml) compila y prueba en las tres plataformas. Solo el envío de una etiqueta estable coincidente publica una release con sus notas, archivos comprimidos e inventario de dependencias y sumas SHA-256. Las solicitudes de cambio, los envíos a main y la ejecución manual validan sin publicar.
