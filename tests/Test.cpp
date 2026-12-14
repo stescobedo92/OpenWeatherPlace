@@ -63,6 +63,12 @@ struct Example {
     Json places = Json::array({city});
     Json conditions = parseDocument(
         R"({"dt":1704067200,"timezone":-21600,"main":{"temp":25,"feels_like":26,"humidity":63},"wind":{"speed":2.5},"weather":[{"description":"despejado"}],"sys":{"sunrise":1704024000,"sunset":1704060000}})");
+    Json outlook = parseDocument(R"({"city":{"timezone":-21600},"list":[
+       {"dt":4102358400,"main":{"temp":23},"pop":0.8,"rain":{"3h":2.7},"wind":{"speed":4},"weather":[{"description":"lluvia"}]},
+       {"dt":4102369200,"main":{"temp":19},"pop":0.2,"wind":{"speed":3},"weather":[{"description":"nubes"}]},
+       {"dt":4102380000,"main":{"temp":17},"pop":0.1,"wind":{"speed":7},"weather":[{"description":"despejado"}]}]})");
+    Json air = parseDocument(
+        R"({"list":[{"dt":1704067200,"main":{"aqi":2},"components":{"pm2_5":6.8,"pm10":12.4}}]})");
     std::vector<Resource> calls;
     Params last;
     std::string output, errors;
@@ -85,6 +91,10 @@ struct Example {
                 return places;
             if (r == Resource::current)
                 return conditions;
+            if (r == Resource::forecast)
+                return outlook;
+            if (r == Resource::air)
+                return air;
             throw Error::internal;
         };
         const auto status = run(args, store, fetch, {in, out, err});
@@ -156,6 +166,39 @@ void localFeatures() {
     CHECK(app.call({"--offline", "places", "X"}) == 2 && app.calls.empty());
     CHECK(app.call({"--offline", "--refresh", "X"}) == 2 && app.calls.empty());
 }
+void planning() {
+    Example app;
+    CHECK(endpoint(Resource::forecast) == "https://api.openweathermap.org/data/2.5/forecast");
+    CHECK(endpoint(Resource::air) == "https://api.openweathermap.org/data/2.5/air_pollution");
+    CHECK(app.call({"forecast", "Mérida", "--json"}) == 0 && app.calls.size() == 2);
+    const auto data = app.result().at("forecast");
+    CHECK(data.at("days").size() == 2 && data.at("intervals").size() == 3);
+    CHECK(data.at("days").at(0).at("min") == 19 && data.at("days").at(0).at("max") == 23);
+    CHECK(data.at("days").at(0).at("rain_mm") == 2.7 && data.at("days").at(1).at("rain_mm") == 0);
+    CHECK(app.call({"forecast", "Mérida"}) == 0 && app.output.find("Lluvia") != std::string::npos);
+    CHECK(app.call({"plan", "Mérida", "--activity", "run", "--json"}) == 0);
+    CHECK(app.result().at("plan").at("recommendation").at("temperature") == 19);
+    CHECK(app.call({"plan", "Mérida", "--activity", "bike", "--wind", "7", "--json"}) == 0);
+    CHECK(app.result().at("plan").at("recommendation").at("temperature") == 17);
+    CHECK(app.call({"plan", "Mérida", "--rain", "0", "--json"}) == 0);
+    CHECK(app.result().at("plan").at("recommendation").is_null());
+    CHECK(app.call({"plan", "Mérida", "--min-temp", "-5", "--max-temp", "12", "--lang", "en"}) == 0);
+    CHECK(app.output.find("No time") != std::string::npos);
+    CHECK(app.call({"plan", "Mérida", "--min-temp", "20", "--max-temp", "10"}) == 2 &&
+          app.calls.empty());
+    CHECK(app.call({"plan", "Mérida", "--rain", "101"}) == 2 && app.calls.empty());
+    CHECK(app.call({"air", "Mérida", "--activity", "bike"}) == 2 && app.calls.empty());
+    CHECK(app.call({"forecast", "Mérida", "--offline"}) == 2 && app.calls.empty());
+    CHECK(app.call({"air", "Mérida", "--json", "--lang", "en"}) == 0);
+    CHECK(app.result().at("air").at("pm2_5") == 6.8 && app.result().at("air").at("category") == "Fair");
+    CHECK(app.call({"air", "Mérida"}) == 0 && app.output.find("µg/m³") != std::string::npos);
+    app.air["list"][0]["main"]["aqi"] = 6;
+    CHECK(app.call({"air", "Mérida"}) == 7 && app.output.empty());
+    app.outlook["list"][0]["pop"] = 1.5;
+    CHECK(app.call({"forecast", "Mérida"}) == 7 && app.output.empty());
+    app.outlook["list"] = Json::array();
+    CHECK(app.call({"forecast", "Mérida"}) == 6 && app.output.empty());
+}
 } // namespace
 
 int main() {
@@ -163,6 +206,7 @@ int main() {
         security();
         basics();
         localFeatures();
+        planning();
         std::cout << "Offline checks passed.\n";
     } catch (const std::exception& err) {
         std::cerr << err.what() << '\n';

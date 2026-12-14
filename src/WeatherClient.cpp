@@ -37,6 +37,10 @@ std::string endpoint(Resource resource) {
         return "https://api.openweathermap.org/geo/1.0/direct";
     case Resource::current:
         return "https://api.openweathermap.org/data/2.5/weather";
+    case Resource::forecast:
+        return "https://api.openweathermap.org/data/2.5/forecast";
+    case Resource::air:
+        return "https://api.openweathermap.org/data/2.5/air_pollution";
     }
     throw Error::internal;
 }

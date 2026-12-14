@@ -1,4 +1,5 @@
 #pragma once
+#include "Forecast.h"
 #include "Store.h"
 #include "Weather.h"
 #include <ostream>
@@ -11,6 +12,7 @@ struct Options {
     bool offline = false;
     bool refresh = false;
     int pick = 0;
+    PlanOptions plan;
     std::vector<std::string> args;
 };
 

@@ -14,6 +14,10 @@ void usage(std::ostream& out) {
            "  weather @ALIAS [--offline]\n"
            "  weather compare PLACE PLACE [PLACE] [--offline|--refresh]\n"
            "  weather cache clear\n"
+           "  weather forecast PLACE\n"
+           "  weather plan PLACE [--activity walk|run|bike] [--rain %] [--wind N]\n"
+           "                     [--min-temp N] [--max-temp N]\n"
+           "  weather air PLACE\n"
            "  weather --save-settings [--lang es|en] [--units metric|imperial]\n"
            "  --json   --lang es|en   --units metric|imperial   --version   --help\n"
            "  API_KEY: OpenWeather   |   OWP_HOME: absolute data directory\n";
@@ -84,6 +88,16 @@ void parse(Options& options, const std::vector<std::string>& args) {
                 options.prefs.metric = value == "metric";
             else if (arg == "--pick")
                 options.pick = integer(value, 1, 5);
+            else if (arg == "--activity" && (value == "walk" || value == "run" || value == "bike"))
+                options.plan.activity = value;
+            else if (arg == "--min-temp")
+                options.plan.low = integer(value, -200, 200);
+            else if (arg == "--max-temp")
+                options.plan.high = integer(value, -200, 200);
+            else if (arg == "--rain")
+                options.plan.rain = integer(value, 0, 100);
+            else if (arg == "--wind")
+                options.plan.wind = integer(value, 0, 500);
             else
                 throw Error::usage;
         }
@@ -122,6 +136,8 @@ void execute(const Store& store, const Fetch& fetch, const Console& io, const Op
     auto result = p.json();
     auto args = opt.args;
     const bool cacheMode = opt.offline || opt.refresh;
+    if (opt.plan.specified() && (args.empty() || args.front() != "plan"))
+        throw Error::usage;
     if (opt.offline && opt.refresh)
         throw Error::usage;
     if (opt.save) {
@@ -147,6 +163,29 @@ void execute(const Store& store, const Fetch& fetch, const Console& io, const Op
         result["cleared"] = true;
         if (!opt.json)
             io.out << p.label("Historial eliminado.\n", "Cache cleared.\n");
+    } else if (!args.empty() &&
+               (args.front() == "forecast" || args.front() == "plan" || args.front() == "air")) {
+        if (args.size() != 2 || cacheMode)
+            throw Error::usage;
+        const auto& command = args.front();
+        const auto limits = planLimits(opt.plan, p);
+        const auto location = resolvePlace(store, fetch, opt, io, args.at(1));
+        if (command == "air") {
+            result["air"] = airQuality(fetch, location, p);
+            if (!opt.json)
+                showAir(io.out, result.at("air"), p);
+        } else {
+            auto data = forecast(fetch, location, p);
+            if (command == "plan") {
+                result["plan"] = recommend(data, limits);
+                if (!opt.json)
+                    showPlan(io.out, result.at("plan"), p);
+            } else {
+                if (!opt.json)
+                    showForecast(io.out, data, p);
+                result["forecast"] = std::move(data);
+            }
+        }
     } else if (!args.empty() && args.front() == "compare") {
         if (args.size() < 3 || args.size() > 4)
             throw Error::usage;

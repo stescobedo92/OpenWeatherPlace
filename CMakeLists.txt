@@ -20,6 +20,7 @@ find_package(nlohmann_json 3.12.0 CONFIG REQUIRED)
 
 add_library(owp STATIC
     src/Application.cpp
+    src/Forecast.cpp
     src/Local.cpp
     src/Store.cpp
     src/Validation.cpp

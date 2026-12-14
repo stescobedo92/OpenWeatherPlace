@@ -10,7 +10,7 @@
 namespace owp {
 using Json = nlohmann::json;
 enum class Error { usage = 2, key, network, quota, missing, response, storage, ambiguous, internal };
-enum class Resource { places, current };
+enum class Resource { places, current, forecast, air };
 using Params = std::vector<std::pair<std::string, std::string>>;
 using Fetch = std::function<Json(Resource, const Params&)>;
 

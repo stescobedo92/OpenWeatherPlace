@@ -1,5 +1,14 @@
 # Cambios de OpenWeatherPlace
 
+## [1.2.0] - 2026-12-14
+
+### Pronóstico, actividades y calidad del aire
+
+- `weather forecast` muestra hasta cinco días con intervalos de tres horas, rango de temperaturas y lluvia acumulada por fecha local.
+- `weather plan` propone una hora para caminar, correr o ir en bicicleta según tus límites de viento, temperatura y probabilidad de precipitación. Si ninguna opción encaja, lo indica.
+- `weather air` muestra la escala de OpenWeather de 1 a 5, PM2.5, PM10 y la hora de la medición en UTC.
+- Los tres comandos aceptan nombres de ciudades, favoritos y salida JSON. Se aplican los mismos controles de red y validación que en las consultas actuales.
+
 ## [1.1.0] - 2026-12-14
 
 ### Favoritos y uso sin conexión

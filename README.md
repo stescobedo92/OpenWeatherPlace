@@ -75,6 +75,29 @@ Las consultas actuales guardan las últimas 64 combinaciones de búsqueda, selec
 
 Las comparaciones admiten dos o tres lugares. Se reutilizan copias de menos de diez minutos salvo que se use `--refresh`. `--pick` se aplica a cada búsqueda por nombre. Para selecciones distintas, guarda favoritos previamente. `cache clear` elimina el historial y conserva las preferencias y los favoritos.
 
+## Pronóstico, actividades y calidad del aire
+
+```sh
+weather forecast "Monterrey,MX" --pick 1
+weather plan "Monterrey,MX" --pick 1 --activity run --min-temp 12 --max-temp 25 --rain 20 --wind 5
+weather plan "@casa" --activity bike --json
+weather air "Mérida,MX" --pick 1 --json
+```
+
+[El pronóstico](https://openweathermap.org/api/forecast5) contiene hasta 40 intervalos de tres horas. El resumen agrupa por la fecha local de cada intervalo y muestra el rango de las temperaturas pronosticadas y la lluvia acumulada en milímetros. Los días extremos pueden estar incompletos. Se usa el desplazamiento UTC que devuelve el proveedor para toda la consulta.
+
+`plan` descarta horarios pasados y valores fuera de los límites. Entre los candidatos prefiere menor probabilidad de precipitación, menos viento, temperatura más cercana al centro del rango y después la hora más próxima. No excluye horarios nocturnos. Si ningún horario cumple, devuelve `recommendation: null` en el JSON.
+
+| Actividad | Temperatura | Viento máximo | Probabilidad máxima de precipitación |
+| --- | --- | --- | --- |
+| `walk` · caminar, opción inicial | 5 a 29 °C | 8 m/s | 30 % |
+| `run` · correr | 5 a 24 °C | 6 m/s | 20 % |
+| `bike` · bicicleta | 8 a 28 °C | 5 m/s | 20 % |
+
+Los valores iniciales son preferencias ajustables. Usa enteros para `--min-temp`, `--max-temp`, `--wind` y `--rain` (0–100). Con `--units imperial` se convierten los valores iniciales y los argumentos de temperatura y viento se interpretan en °F y mph.
+
+[Calidad del aire](https://openweathermap.org/api/air-pollution) informa la categoría de OpenWeather de 1 (buena) a 5 (muy mala), la hora UTC y las concentraciones en µg/m³. Estos tres comandos requieren red y acceso a la API correspondiente. El modo sin conexión se limita a observaciones actuales y comparaciones.
+
 ## Seguridad
 
 El cliente verifica el certificado y el nombre del servidor, rechaza redirecciones y no imprime la URL completa. Cada petición dispone de 3 segundos para conectar dentro de un límite total de 10 segundos. La descarga se detiene al superar 256 KiB. Se validan el JSON, la longitud de la entrada, los tipos numéricos y los caracteres de control antes de mostrar los datos. No hay reintentos automáticos. Las pruebas locales usan respuestas simuladas y funcionan sin clave.
