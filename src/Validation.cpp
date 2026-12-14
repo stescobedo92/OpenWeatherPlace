@@ -11,8 +11,8 @@ bool validText(std::string_view value) {
     if (value.empty() || value.size() > 160)
         return false;
     // Reject control characters (including C1), bidi overrides and line separators.
-    for (unsigned char c : value)
-        if (c < 0x20 || c == 0x7f)
+    for (char c : value)
+        if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
             return false;
     for (std::size_t i = 0; i + 1 < value.size(); ++i) {
         const auto c = static_cast<unsigned char>(value[i + 1]);
@@ -51,7 +51,7 @@ std::string inputText(std::string_view value) {
         throw Error::usage;
     // The JSON encoder performs strict UTF-8 validation of console arguments.
     try {
-        auto checked = Json(std::string(value)).dump();
+        static_cast<void>(Json(std::string(value)).dump());
     } catch (const Json::exception&) {
         throw Error::usage;
     }
